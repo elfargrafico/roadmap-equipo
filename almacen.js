@@ -12,7 +12,7 @@
     return r.json();
   }
   const leer = async n => { const f = await gh(`/contents/${n}?ref=${cfg.rama}`); return { sha: f.sha, d: JSON.parse(aTexto(f.content)) } };
-  const subir = (n, d, sha, m) => gh('/contents/' + n, { method: 'PUT', body: JSON.stringify({ message: `${m} (${acc.nombre})`, content: aB64(JSON.stringify(d, null, 1) + '\n'), branch: cfg.rama, ...(sha ? { sha } : {}) }) });
+  const subir = (n, d, sha, m) => gh('/contents/' + n, { method: 'PUT', body: JSON.stringify({ message: m, content: aB64(JSON.stringify(d, null, 1) + '\n'), branch: cfg.rama, ...(sha ? { sha } : {}) }) });
   const snap = c => ({ metadata: { fromCache: false }, docs: Object.keys(D).filter(p => p.startsWith(c + '/')).map(p => ({ id: p.slice(c.length + 1), data: () => D[p] })) });
   const avisa = () => L.forEach(l => l.f(snap(l.c)));
   const aplica = d => { for (const [p, q] of cola) if (q.v) d[p] = q.v; else delete d[p]; return d };
@@ -61,19 +61,30 @@
   const downloads = { save: async ({ filename, data }) => { const u = URL.createObjectURL(data), a = document.createElement('a'); a.href = u; a.download = filename; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(u), 10000) } };
   window.claude = { use: async n => { if (n === 'db' || n === 'tareas') await listo; return ({ db, downloads, tareas })[n] || null } };
 
-  const dice = t => { $('acMsg').textContent = t };
+  // El acceso viaja en el enlace, después de #: el navegador no envía esa parte a ningún servidor
+  const dice = t => { $('acMsg').textContent = t }, enlace = () => location.href.split(/[?#]/)[0] + '#e=' + encodeURIComponent(acc.clave);
+  const deUrl = () => { const m = /^#e=(.+)$/.exec(location.hash); if (!m) return ''; history.replaceState(null, '', location.pathname + location.search); try { return decodeURIComponent(m[1]) } catch { return '' } };
+  const pide = t => { dice(t); $('acAdmin').hidden = false };
+  const avisar = t => window.toast ? window.toast(t) : dice(t);
+  const copiar = () => navigator.clipboard.writeText(enlace()).then(() => avisar('Enlace copiado. Quien lo tenga puede ver y editar el roadmap.')).catch(() => prompt('Copia el enlace del equipo:', enlace()));
   async function abrir() {
-    try { await revisar() } catch (e) { acc = null; if (e.code === 'permiso') localStorage.removeItem(K); return dice(e.code === 'permiso' ? 'Esa clave no sirve o ya venció.' : 'No se pudo conectar con GitHub. Intenta de nuevo.') }
+    try { await revisar() } catch (e) {
+      if (e.code !== 'permiso') { dice('No se pudo conectar con GitHub. Reintentando…'); setTimeout(abrir, 5000); return false }
+      acc = null; try { localStorage.removeItem(K) } catch {}
+      pide('Este enlace ya no sirve. Pide el nuevo a quien administra el roadmap.'); return false
+    }
     try { localStorage.setItem(K, JSON.stringify(acc)) } catch {}
     $('acceso').hidden = true; $('cuenta').hidden = false; entro();
     setInterval(() => { if (!document.hidden) revisar().catch(() => {}) }, 8000);
     document.addEventListener('visibilitychange', () => { if (!document.hidden) revisar().catch(() => {}) });
     addEventListener('beforeunload', e => { if (cola.size) e.preventDefault() });
+    return true;
   }
+  addEventListener('hashchange', () => { if (/^#e=./.test(location.hash)) location.reload() });
   addEventListener('DOMContentLoaded', () => {
-    $('acForm').onsubmit = async e => { e.preventDefault(); $('acBtn').disabled = true; dice('Entrando…'); acc = { nombre: $('acNombre').value.trim(), clave: $('acClave').value.trim() }; $('acClave').value = ''; await abrir(); $('acBtn').disabled = false };
-    $('salir').onclick = () => { localStorage.removeItem(K); location.reload() };
-    try { acc = JSON.parse(localStorage.getItem(K)) } catch {}
-    if (acc) { $('acNombre').value = acc.nombre; abrir() }
+    $('acForm').onsubmit = async e => { e.preventDefault(); $('acBtn').disabled = true; dice('Comprobando la clave…'); acc = { clave: $('acClave').value.trim() }; $('acClave').value = ''; if (await abrir()) copiar(); else if (!acc) dice('Esa clave no sirve o ya venció.'); $('acBtn').disabled = false };
+    $('enlace').onclick = copiar;
+    const c = deUrl(); if (c) acc = { clave: c }; else try { acc = JSON.parse(localStorage.getItem(K)) } catch {}
+    if (acc?.clave) abrir(); else pide('Abre el roadmap con el enlace del equipo. Pídelo a quien lo administra.');
   });
 }
